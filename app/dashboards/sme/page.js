@@ -5,17 +5,20 @@ import Link from 'next/link';
 import styles from './sme.module.css';
 
 export default function SMEDashboard() {
-  const [stats, setStats] = useState({ invoiced: 0, unpaidBills: 0, customers: 0, cashFlow: 12450 });
+  const [stats, setStats] = useState({ invoiced: 0, unpaidBills: 0, customers: 0, cashFlow: 0 });
+  const [recentActivity, setRecentActivity] = useState([]);
 
   useEffect(() => {
      async function fetchStats() {
-         const [invRes, custRes, billRes] = await Promise.all([
+         const [invRes, custRes, billRes, accRes, ledgRes] = await Promise.all([
              fetch('/api/invoices').catch(()=>({ok:false})),
              fetch('/api/customers').catch(()=>({ok:false})),
-             fetch('/api/bills').catch(()=>({ok:false}))
+             fetch('/api/bills').catch(()=>({ok:false})),
+             fetch('/api/accounts').catch(()=>({ok:false})),
+             fetch('/api/ledgers').catch(()=>({ok:false}))
          ]);
          
-         const newStats = { invoiced: 0, unpaidBills: 0, customers: 0, cashFlow: 12450 };
+         const newStats = { invoiced: 0, unpaidBills: 0, customers: 0, cashFlow: 0 };
          
          if(invRes.ok) {
              const data = await invRes.json();
@@ -28,6 +31,15 @@ export default function SMEDashboard() {
          if(billRes.ok) {
              const data = await billRes.json();
              newStats.unpaidBills = data.bills?.filter(b => b.status === 'unpaid').reduce((acc, curr) => acc + curr.amount, 0) || 0;
+         }
+         if(accRes.ok) {
+             const data = await accRes.json();
+             // Simple cash flow calculation based on asset accounts
+             newStats.cashFlow = data.accounts?.filter(a => a.type === 'Asset').reduce((acc, curr) => acc + curr.balance, 0) || 0;
+         }
+         if(ledgRes.ok) {
+             const data = await ledgRes.json();
+             setRecentActivity(data.ledgers?.slice(0, 5) || []);
          }
          
          setStats(newStats);
@@ -76,29 +88,27 @@ export default function SMEDashboard() {
                  <tr>
                      <th>Date</th>
                      <th>Description</th>
-                     <th>Category</th>
+                     <th>Account</th>
                      <th style={{textAlign: 'right'}}>Amount</th>
                  </tr>
              </thead>
              <tbody>
-                 <tr>
-                     <td>Today</td>
-                     <td>Invoice #1042 Payment</td>
-                     <td>Sales</td>
-                     <td style={{textAlign: 'right', color: 'var(--success)', fontWeight: '500'}}>+$5,400.00</td>
-                 </tr>
-                 <tr>
-                     <td>Yesterday</td>
-                     <td>AWS Cloud Hosting</td>
-                     <td>Software</td>
-                     <td style={{textAlign: 'right', color: 'var(--danger)', fontWeight: '500'}}>-$840.00</td>
-                 </tr>
-                 <tr>
-                     <td>Oct 12, 2026</td>
-                     <td>Office Supplies</td>
-                     <td>Operations</td>
-                     <td style={{textAlign: 'right', color: 'var(--danger)', fontWeight: '500'}}>-$145.50</td>
-                 </tr>
+                 {recentActivity.length === 0 ? (
+                    <tr>
+                        <td colSpan="4" style={{textAlign: 'center', color: 'var(--text-muted)'}}>No recent activity found.</td>
+                    </tr>
+                 ) : (
+                    recentActivity.map(ledger => (
+                        <tr key={ledger._id}>
+                            <td>{new Date(ledger.date).toLocaleDateString()}</td>
+                            <td>{ledger.description}</td>
+                            <td>{ledger.account}</td>
+                            <td style={{textAlign: 'right', color: ledger.credit > 0 ? 'var(--success)' : (ledger.debit > 0 ? 'var(--danger)' : 'inherit'), fontWeight: '500'}}>
+                                {ledger.credit > 0 ? `+$${ledger.credit.toLocaleString()}` : `-$${ledger.debit.toLocaleString()}`}
+                            </td>
+                        </tr>
+                    ))
+                 )}
              </tbody>
           </table>
         </div>
